@@ -4,12 +4,12 @@ from collections.abc import AsyncGenerator, Callable, Iterable, Mapping, Sequenc
 from datetime import datetime
 from functools import wraps
 from math import ceil
-from typing import Any, overload
+from typing import overload
 
 from yarl import URL
 
 from ....exceptions import EResultError, SteamError
-from ....transport import BaseSteamTransport, Cookie, format_http_date, parse_http_date
+from ....transport import BaseSteamTransport, format_http_date, parse_http_date
 from ....webapi.client import COMMUNITY_ORIGIN
 from ...app import ADD_NEW_MEMBERS, App
 from ...constants import Currency
@@ -57,7 +57,6 @@ from .utils import extract_icon_hash_from_app_icon_link
 
 ITEM_ORDER_HIST_PRICE_RE = re.compile(r"[^\d\s]*([\d,]+(?:\.\d+)?)[^\d\s]*")  # Author: ChatGPT
 ITEM_NAME_ID_RE = re.compile(r"Market_LoadOrderSpread\(\s?(\d+)\s?\)")
-BUCKET_GROUP_ID_RE = re.compile(r"/listings/\d+/([^/?]+)")
 PRICE_HISTORY_RE = re.compile(r"var line1=(.+?);")
 PRICE_ENTRY_TIME_FORMAT = "%b %d %Y %H: %z"
 SSR_LOADER_DATA_RE = re.compile(r"window\.SSR\.loaderData = (\[.+\]);")
@@ -1349,11 +1348,15 @@ class MarketPublicComponent(EconMixin):
 
         if isinstance(obj, ItemDescription):
             url = obj.market_url
+            app_id = obj.app_id
         else:
             assert app
-            url = MARKET_URL / f"listings/{app.id}/{obj}"
+            url = LISTINGS_URL / f"{app.id}/{obj}"
+            app_id = app.id
 
-        r = await self._transport.request(
+        pattern = re.compile(rf"listings/{app_id}/(G[A-Z0-9]+)")
+
+        r_meta = await self._transport.request(
             "GET",
             url,
             headers={"Referer": COMMUNITY_ORIGIN},
@@ -1361,13 +1364,13 @@ class MarketPublicComponent(EconMixin):
             redirects=False,
         )
 
-        location = r.headers.get("location")
-        search = BUCKET_GROUP_ID_RE.search(location) if location else None
-        res = search.group(1) if search is not None else search
-        if not res:
-            raise ValueError("Failed to find bucket group id")
+        location = r_meta.headers.get("location")
+        if location:
+            search = pattern.search(location)
+            if search:
+                return search.group(1)
 
-        return res
+        raise ValueError("Failed to find bucket group id")
 
     async def _get_bucket_group_page(self, bucket_group_id: str, app_or_query: App | ListingsQuery) -> str:
         if isinstance(app_or_query, App):
