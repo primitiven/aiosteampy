@@ -71,8 +71,6 @@ MODERN_LISTINGS_LIMIT = 20
 
 CUSTOM_API_HEADERS = {"X-Prototype-Version": "1.7", "X-Requested-With": "XMLHttpRequest"}
 
-MODERN_MARKET_OPT_OUT_COOKIE = "bMarketOptOut"
-
 
 class MarketPublicComponent(EconMixin):
     """Component with public `Steam Market` methods. Available without authentication."""
@@ -83,9 +81,6 @@ class MarketPublicComponent(EconMixin):
         self._transport = transport
 
         self._state = state
-
-        # until legacy market api will be shutdown
-        self.disable_modern_market()
 
     @staticmethod
     def _parse_quantity(text: str | int) -> int:
@@ -1037,56 +1032,6 @@ class MarketPublicComponent(EconMixin):
             for data in rj["results"]
         ]
 
-    # beta modern market scope
-
-    @staticmethod
-    def _beta_market_enabled[F: Callable[[...], Any]](func: F) -> F:
-        """Verify whether modern(beta) market is enabled."""
-
-        @wraps(func)
-        def wrapper(self: "MarketPublicComponent", *args, **kwargs):
-            if self._transport.has_cookie(URL(str(MARKET_URL)[:-1]), MODERN_MARKET_OPT_OUT_COOKIE):
-                raise RuntimeError("Modern market is opt out")
-
-            return func(self, *args, **kwargs)
-
-        return wrapper
-
-    def enable_modern_market(self):
-        """Enable modern(beta) market."""
-        self._transport.remove_cookie(URL(str(MARKET_URL)[:-1]), MODERN_MARKET_OPT_OUT_COOKIE)  # ugly
-
-    def disable_modern_market(self):
-        """Disable modern(beta) market."""
-
-        self._transport.add_cookie(
-            Cookie(
-                name=MODERN_MARKET_OPT_OUT_COOKIE,
-                value="1",
-                domain=MARKET_URL.host,
-                path=MARKET_URL.path[:-1],
-            )
-        )
-
-    @_beta_market_enabled  # type: ignore
-    async def get_search_app_facets(self, app: App) -> dict[str, dict[str, str | int | dict[str, dict[str, str]]]]:
-        """Get `Steam Market` search filter facets for ``app``."""
-
-        params = {"q": "Load", "qp": f"[{app.id}]"}
-        headers = {"Referer": str(SEARCH_URL % params), "x-valve-request-type": "queryAction"}
-        r = await self._transport.request(
-            "GET",
-            MARKET_URL / "appfacets",
-            params=params,
-            headers=headers,
-            response_mode="json",
-        )
-        rj: dict = r.content
-
-        EResultError.check_data(rj)
-
-        return rj["data"]
-
     @staticmethod
     def _create_orderbook(data: dict, etag: str | None = None) -> OrderBook:
         # detach
@@ -1106,7 +1051,6 @@ class MarketPublicComponent(EconMixin):
             etag=etag,
         )
 
-    @_beta_market_enabled  # type: ignore
     async def get_orderbook(self, app: App, bucket_id: str, etag: str | None = None) -> OrderBook:
         """
         Get orders information for ``bucket_id``.
@@ -1162,7 +1106,6 @@ class MarketPublicComponent(EconMixin):
     async def modern_search(self, app_or_query: App | SearchQuery, *, page: int = ...) -> ModernSearchResults: ...
     @overload
     async def modern_search(self, app_or_query: App | SearchQuery, *, start: int = ...) -> ModernSearchResults: ...
-    @_beta_market_enabled  # type: ignore
     async def modern_search(
         self,
         app_or_query: App | SearchQuery,
@@ -1326,7 +1269,6 @@ class MarketPublicComponent(EconMixin):
         *,
         start: int = ...,
     ) -> Listings: ...
-    @_beta_market_enabled  # type: ignore
     async def get_modern_listings(
         self,
         bucket_group_id: str,
@@ -1393,7 +1335,6 @@ class MarketPublicComponent(EconMixin):
     async def get_bucket_group_id(self, obj: ItemDescription) -> str: ...
     @overload
     async def get_bucket_group_id(self, obj: str, app: App) -> str: ...
-    @_beta_market_enabled  # type: ignore
     async def get_bucket_group_id(self, obj: str | ItemDescription, app: App | None = None) -> str:
         """
         Get `bucket group id` for Modern Market items.
@@ -1428,7 +1369,6 @@ class MarketPublicComponent(EconMixin):
 
         return res
 
-    @_beta_market_enabled  # type: ignore
     async def _get_bucket_group_page(self, bucket_group_id: str, app_or_query: App | ListingsQuery) -> str:
         if isinstance(app_or_query, App):
             app = app_or_query
